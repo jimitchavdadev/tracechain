@@ -1,11 +1,14 @@
 package com.allstack.tracechain;
 
+import org.springframework.http.HttpStatus;
+import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.bind.annotation.*;
+import org.springframework.web.server.ResponseStatusException;
 import java.time.Instant;
 import java.util.*;
 
 @RestController
-@CrossOrigin(origins = "*")
+@CrossOrigin(origins = {"http://localhost:13306", "http://127.0.0.1:13306"})
 @RequestMapping("/api")
 public class TraceChainController {
     private final LotRepository lotRepo;
@@ -18,11 +21,7 @@ public class TraceChainController {
 
     @GetMapping("/health")
     public Map<String, Object> health() {
-        return Map.of(
-            "status", "ok",
-            "service", "tracechain-api",
-            "lots", lotRepo.count()
-        );
+        return Map.of("status", "ok", "service", "tracechain-api", "lots", lotRepo.count());
     }
 
     @GetMapping("/trace/overview")
@@ -43,15 +42,30 @@ public class TraceChainController {
     }
 
     @PostMapping("/trace/lots")
+    @ResponseStatus(HttpStatus.CREATED)
+    @Transactional
     public MaterialLot createLot(@RequestBody Map<String, String> body) {
+        String lotCode = Optional.ofNullable(body.get("lot_code")).map(String::trim).orElse("");
+        String materialName = Optional.ofNullable(body.get("material_name")).map(String::trim).orElse("");
+        if (lotCode.isEmpty() || materialName.isEmpty()) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "lot_code and material_name are required");
+        }
+        if (lotRepo.findByLotCode(lotCode).isPresent()) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "Lot " + lotCode + " already exists");
+        }
+        String parentLotCode = Optional.ofNullable(body.get("parent_lot_code")).map(String::trim).filter(s -> !s.isEmpty()).orElse(null);
+        if (lotCode.equals(parentLotCode)) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Lot cannot reference itself as parent");
+        }
+
         MaterialLot lot = new MaterialLot();
-        lot.setLotCode(body.getOrDefault("lot_code", "LOT-" + System.currentTimeMillis()));
-        lot.setMaterialName(body.getOrDefault("material_name", "Alloy Component"));
-        lot.setStage(body.getOrDefault("stage", "SUPPLIER_INTAKE"));
-        lot.setParentLotCode(body.get("parent_lot_code"));
-        lot.setSupplierName(body.getOrDefault("supplier_name", "Apex Metals"));
-        lot.setCertificateRef(body.getOrDefault("certificate_ref", "CERT-ISO-9001"));
-        lot.setCheckpointStatus(body.getOrDefault("checkpoint_status", "PASSED"));
+        lot.setLotCode(lotCode);
+        lot.setMaterialName(materialName);
+        lot.setStage(Optional.ofNullable(body.get("stage")).filter(s -> !s.isBlank()).orElse("SUPPLIER_INTAKE"));
+        lot.setParentLotCode(parentLotCode);
+        lot.setSupplierName(Optional.ofNullable(body.get("supplier_name")).filter(s -> !s.isBlank()).orElse("Apex Metals"));
+        lot.setCertificateRef(Optional.ofNullable(body.get("certificate_ref")).filter(s -> !s.isBlank()).orElse("CERT-ISO-9001"));
+        lot.setCheckpointStatus(Optional.ofNullable(body.get("checkpoint_status")).filter(s -> !s.isBlank()).orElse("PASSED"));
         lot.setUpdatedAt(Instant.now());
         MaterialLot saved = lotRepo.save(lot);
 
@@ -65,7 +79,11 @@ public class TraceChainController {
     }
 
     @PostMapping("/trace/recall/{lotCode}")
+    @Transactional
     public Map<String, Object> simulateRecall(@PathVariable String lotCode) {
+        if (lotRepo.findByLotCode(lotCode).isEmpty()) {
+            throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Lot " + lotCode + " not found");
+        }
         List<String> impacted = new ArrayList<>();
         Queue<String> queue = new LinkedList<>();
         queue.add(lotCode);
@@ -90,7 +108,8 @@ public class TraceChainController {
         ev.setLotCode(lotCode);
         ev.setEventType("RECALL_EXECUTED");
         ev.setActor("qa-director");
-        ev.setPayloadSummary("Impacted genealogy chain: " + String.join(", ", impacted));
+        String summary = "Impacted genealogy chain: " + String.join(", ", impacted);
+        ev.setPayloadSummary(summary.length() > 1950 ? summary.substring(0, 1950) : summary);
         auditRepo.save(ev);
 
         return Map.of("root_lot", lotCode, "impacted_lots", impacted);
@@ -98,11 +117,8 @@ public class TraceChainController {
 
     @GetMapping("/trace/lookup/{lotCode}")
     public Map<String, Object> lookup(@PathVariable String lotCode) {
-        Optional<MaterialLot> lotOpt = lotRepo.findByLotCode(lotCode);
-        if (lotOpt.isEmpty()) {
-            return Map.of("found", false, "lot_code", lotCode);
-        }
-        MaterialLot lot = lotOpt.get();
+        MaterialLot lot = lotRepo.findByLotCode(lotCode)
+            .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Lot " + lotCode + " not found"));
         List<MaterialLot> children = lotRepo.findByParentLotCode(lotCode);
         return Map.of("found", true, "lot", lot, "downstream_lots", children);
     }
