@@ -25,3 +25,10 @@ TraceChain (`I06`) tracks material and batch genealogy from supplier intake thro
    ```bash
    cd frontend && npm install && npm run build && npm run start
    ```
+
+
+## Application Screenshots
+
+| Desktop View | Mobile View |
+|---|---|
+| ![Desktop](docs/assets/screenshots/desktop.png) | ![Mobile](docs/assets/screenshots/mobile.png) |
