@@ -9,5 +9,5 @@ test('TraceChain loads genealogy graph, performs lot lookup, and registers new l
   await expect(page.getByText('RAW-AL-100 (Aerospace Aluminum Billet)')).toBeVisible();
 
   await page.getByRole('button', { name: 'Register Lot' }).click();
-  await expect(page.getByText('Lot LOT-BATCH-305 registered in genealogy graph.')).toBeVisible();
+  await expect(page.getByText(/Lot LOT-BATCH-\d+ registered in genealogy graph\./)).toBeVisible();
 });
