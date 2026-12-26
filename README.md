@@ -32,3 +32,7 @@ TraceChain (`I06`) tracks material and batch genealogy from supplier intake thro
 | Desktop View | Mobile View |
 |---|---|
 | ![Desktop](docs/assets/screenshots/desktop.png) | ![Mobile](docs/assets/screenshots/mobile.png) |
+
+## License
+
+Copyright 2026 Jimit Chavda. Licensed under the [Apache License, Version 2.0](LICENSE).
